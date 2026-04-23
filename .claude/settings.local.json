@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wsl --list --verbose)",
+      "Bash(\"/c/Program Files/qemu/qemu-system-arm.exe\" --version)",
+      "Bash(\"/c/Program Files/qemu/qemu-system-arm.exe\" -M help)",
+      "Bash(\"/c/Program Files/qemu/qemu-system-arm.exe\" -device help)",
+      "Bash(wsl -d Ubuntu -- bash -c 'uname -a; lsb_release -a 2>/dev/null; echo \"---TOOLS---\"; for t in gcc g++ make ninja python3 pkg-config git qemu-system-arm glib-genmarshal; do printf \"%-20s \" \"$t\"; command -v $t || echo \"MISSING\"; done; echo \"---DEV PKGS---\"; dpkg -l | grep -E \"libglib2|libpixman|libsdl2-dev|libgtk|ninja|meson\" 2>/dev/null | awk \"{print \\\\$2}\"; echo \"---DISK---\"; df -h ~ | tail -1')",
+      "Bash(wsl -d Ubuntu -- bash -lc 'command -v gcc g++ make git ninja python3 pkg-config qemu-system-arm meson 2>/dev/null; echo ---; for t in gcc git ninja meson qemu-system-arm; do command -v $t >/dev/null && echo \"$t: yes\" || echo \"$t: NO\"; done; echo ---PKGS---; dpkg -l | grep -E \"\\(qemu|ninja|meson|libcapstone|libslirp|libfdt\\)\" 2>/dev/null | awk \"{print \\\\$2,\\\\$3}\"')",
+      "Bash(wsl *)",
+      "WebFetch(domain:licheepizero.us)",
+      "Bash(command -v arm-none-eabi-gcc arm-none-eabi-objcopy)",
+      "Bash(arm-none-eabi-gcc --version)",
+      "Bash(make clean *)",
+      "Bash(make GAME=examples/colorbars/main.c)",
+      "Bash(git init *)",
+      "Bash(git config *)",
+      "Bash(git add *)",
+      "Bash(git rm *)",
+      "Bash(git commit -m 'Phase 1+2: lichee-zero machine with UART and DE2/Mixer/TCON display *)"
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+#!/bin/bash
+# patch-and-build.sh — Wire our V3s SoC + lichee-zero machine into QEMU,
+# configure if needed, then build qemu-system-arm.
+#
+# Run from WSL. Sources live in /mnt/c/Users/darek/licheeEmu/src/ and are
+# copied (not symlinked, to avoid /mnt/c permission confusion) into the
+# QEMU tree at ~/licheeEmu-build/qemu/ on every invocation — edit the
+# copies in /mnt/c and re-run this script.
+set -euo pipefail
+# Ensure failures inside pipelines propagate (the top-level invocation often
+# pipes our output through `tail` — without pipefail, a configure failure
+# silently returns the pipe's tail exit code, which is 0).
+
+LICHEE_SRC="/mnt/c/Users/darek/licheeEmu/src"
+QEMU_DIR="$HOME/licheeEmu-build/qemu"
+BUILD_DIR="$QEMU_DIR/build"
+
+[ -d "$QEMU_DIR" ] || { echo "QEMU not cloned at $QEMU_DIR"; exit 1; }
+cd "$QEMU_DIR"
+
+echo "==> Copying V3s/lichee-zero sources into QEMU tree"
+install -Dm644 "$LICHEE_SRC/include/hw/arm/allwinner-v3s.h" \
+               "$QEMU_DIR/include/hw/arm/allwinner-v3s.h"
+install -Dm644 "$LICHEE_SRC/include/hw/display/allwinner-v3s-display.h" \
+               "$QEMU_DIR/include/hw/display/allwinner-v3s-display.h"
+install -Dm644 "$LICHEE_SRC/hw/arm/allwinner-v3s.c" \
+               "$QEMU_DIR/hw/arm/allwinner-v3s.c"
+install -Dm644 "$LICHEE_SRC/hw/arm/lichee-zero.c" \
+               "$QEMU_DIR/hw/arm/lichee-zero.c"
+install -Dm644 "$LICHEE_SRC/hw/display/allwinner-v3s-display.c" \
+               "$QEMU_DIR/hw/display/allwinner-v3s-display.c"
+
+echo "==> Wiring meson.build / Kconfig (idempotent)"
+
+# hw/arm/meson.build — add our files behind CONFIG_LICHEE_ZERO
+if ! grep -q "CONFIG_LICHEE_ZERO" hw/arm/meson.build; then
+    sed -i "/CONFIG_ALLWINNER_H3.*orangepi.c/a arm_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s.c', 'lichee-zero.c'))" \
+        hw/arm/meson.build
+fi
+
+# hw/display/meson.build — compile our display device when LICHEE_ZERO selected
+if ! grep -q "allwinner-v3s-display" hw/display/meson.build; then
+    echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-display.c'))" \
+        >> hw/display/meson.build
+fi
+
+# hw/arm/Kconfig — add CONFIG_LICHEE_ZERO (selects ALLWINNER_H3 family for CCU/etc)
+if ! grep -q "config LICHEE_ZERO" hw/arm/Kconfig; then
+    cat >> hw/arm/Kconfig <<'EOF'
+
+config LICHEE_ZERO
+    bool
+    default y
+    depends on TCG && ARM
+    select ALLWINNER_A10_PIT
+    select ALLWINNER_H3   # reuse CCU, sysctrl, cpucfg, SID device models
+    select ARM_GIC
+    select SERIAL_MM
+    select UNIMP
+EOF
+fi
+
+# Make the device default-on so -M lichee-zero works out of the box
+if ! grep -q "CONFIG_LICHEE_ZERO" configs/devices/arm-softmmu/default.mak; then
+    echo "# CONFIG_LICHEE_ZERO=n" >> configs/devices/arm-softmmu/default.mak
+fi
+
+echo "==> Configure (first time only)"
+if [ ! -f "$BUILD_DIR/build.ninja" ]; then
+    mkdir -p "$BUILD_DIR"
+    cd "$BUILD_DIR"
+    ../configure \
+        --target-list=arm-softmmu \
+        --enable-sdl \
+        --disable-docs \
+        --disable-werror \
+        --disable-capstone
+    cd "$QEMU_DIR"
+fi
+
+echo "==> Build qemu-system-arm"
+ninja -C "$BUILD_DIR" qemu-system-arm
+
+echo
+echo "==> Done. Binary: $BUILD_DIR/qemu-system-arm"
+"$BUILD_DIR/qemu-system-arm" -M help | grep -i lichee || true
