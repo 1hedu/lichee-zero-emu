@@ -26,6 +26,8 @@
 #include "hw/display/allwinner-v3s-display.h"
 #include "hw/gpio/allwinner-v3s-pio.h"
 #include "hw/timer/allwinner-v3s-hstimer.h"
+#include "hw/dma/allwinner-v3s-dma.h"
+#include "hw/audio/allwinner-v3s-codec.h"
 #include "target/arm/cpu.h"
 
 enum {
@@ -38,6 +40,8 @@ enum {
     AW_V3S_DEV_PIO,
     AW_V3S_DEV_PIT,
     AW_V3S_DEV_HSTIMER,
+    AW_V3S_DEV_DMA,
+    AW_V3S_DEV_CODEC,
     AW_V3S_DEV_UART0,
     AW_V3S_DEV_UART1,
     AW_V3S_DEV_UART2,
@@ -86,6 +90,8 @@ struct AwV3sState {
     AwV3sDisplayState display;
     AwV3sPioState pio;
     AwV3sHsTimerState hstimer;
+    AwV3sDmaState dma;
+    AwV3sCodecState codec;
     GICState gic;
 
     MemoryRegion sram_a1;

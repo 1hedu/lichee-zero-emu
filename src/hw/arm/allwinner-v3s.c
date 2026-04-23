@@ -45,6 +45,8 @@ const hwaddr allwinner_v3s_memmap[] = {
     [AW_V3S_DEV_GIC_VCPU]   = 0x01c86000,
     [AW_V3S_DEV_CPUCFG]     = 0x01c25c00,
     [AW_V3S_DEV_HSTIMER]    = 0x01c60000,
+    [AW_V3S_DEV_DMA]        = 0x01c02000,
+    [AW_V3S_DEV_CODEC]      = 0x01c22c00,
     [AW_V3S_DEV_DE2]        = 0x01000000,
     [AW_V3S_DEV_MIXER0]     = 0x01100000,
     [AW_V3S_DEV_TCON0]      = 0x01c0c000,
@@ -60,7 +62,6 @@ const hwaddr allwinner_v3s_memmap[] = {
  * give them real device models.
  */
 static const struct { const char *name; hwaddr base; hwaddr size; } v3s_unimp[] = {
-    { "dma",          0x01c02000, 4 * KiB  },  /* sun6i-style DMA  */
     { "ve",           0x01c0e000, 4 * KiB  },  /* CedarVE decoder  */
     { "mmc0",         0x01c0f000, 4 * KiB  },
     { "spi0",         0x01c05000, 4 * KiB  },
@@ -68,7 +69,6 @@ static const struct { const char *name; hwaddr base; hwaddr size; } v3s_unimp[] 
     { "owa",          0x01c21000, 1 * KiB  },  /* SPDIF */
     { "pwm",          0x01c21400, 1 * KiB  },
     { "keyadc",       0x01c21800, 1 * KiB  },
-    { "audio-codec",  0x01c22c00, 2 * KiB  },
     { "codec-analog", 0x01c23000, 1 * KiB  },
     { "twi0",         0x01c2ac00, 1 * KiB  },
     { "twi1",         0x01c2b000, 1 * KiB  },
@@ -111,6 +111,8 @@ static void allwinner_v3s_init(Object *obj)
     object_initialize_child(obj, "display", &s->display, TYPE_AW_V3S_DISPLAY);
     object_initialize_child(obj, "pio",     &s->pio,     TYPE_AW_V3S_PIO);
     object_initialize_child(obj, "hstimer", &s->hstimer, TYPE_AW_V3S_HSTIMER);
+    object_initialize_child(obj, "dma",     &s->dma,     TYPE_AW_V3S_DMA);
+    object_initialize_child(obj, "codec",   &s->codec,   TYPE_AW_V3S_CODEC);
 }
 
 static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
@@ -222,6 +224,18 @@ static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
     sysbus_connect_irq(SYS_BUS_DEVICE(&s->hstimer), 1,
                        qdev_get_gpio_in(DEVICE(&s->gic),
                                         AW_V3S_GIC_SPI_HSTMR1));
+
+    /* DMA engine (8 channels). Shared IRQ → GIC SPI 50. */
+    sysbus_realize(SYS_BUS_DEVICE(&s->dma), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->dma), 0, s->memmap[AW_V3S_DEV_DMA]);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->dma), 0,
+                       qdev_get_gpio_in(DEVICE(&s->gic),
+                                        AW_V3S_GIC_SPI_DMA));
+
+    /* Audio codec (DAC). MMIO traps TXDATA writes from the DMA engine. */
+    sysbus_realize(SYS_BUS_DEVICE(&s->codec), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->codec), 0, s->memmap[AW_V3S_DEV_CODEC]);
+    aw_v3s_codec_attach_dma(&s->codec, &s->dma);
 
     /* UART0 — 16550-compatible, 4-byte register stride, DLAB for baud. */
     serial_mm_init(get_system_memory(), s->memmap[AW_V3S_DEV_UART0], 2,

@@ -31,11 +31,18 @@ BIN="${1:-$DEFAULT_BIN}"
 #
 ICOUNT_OPTS="-icount shift=auto,align=off,sleep=on"
 
+# PulseAudio via WSLg for the V3s codec. Fall back to `none` if pactl
+# can't reach the daemon (e.g. WSL without WSLg / headless SSH).
+AUDIO_OPTS="-audio pa,model=allwinner-v3s-codec"
+if ! pactl info >/dev/null 2>&1; then
+    AUDIO_OPTS="-audio none,model=allwinner-v3s-codec"
+fi
+
 echo "==> Running $BIN on lichee-zero"
 if [ "$WITH_DISPLAY" = 1 ]; then
     exec "$QEMU" -M lichee-zero -m 64 -kernel "$BIN" \
-                 $ICOUNT_OPTS -serial stdio -display sdl
+                 $ICOUNT_OPTS $AUDIO_OPTS -serial stdio -display sdl
 else
     exec "$QEMU" -M lichee-zero -m 64 -kernel "$BIN" \
-                 $ICOUNT_OPTS -serial stdio -display none
+                 $ICOUNT_OPTS $AUDIO_OPTS -serial stdio -display none
 fi
