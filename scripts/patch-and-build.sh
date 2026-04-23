@@ -29,6 +29,14 @@ install -Dm644 "$LICHEE_SRC/hw/arm/lichee-zero.c" \
                "$QEMU_DIR/hw/arm/lichee-zero.c"
 install -Dm644 "$LICHEE_SRC/hw/display/allwinner-v3s-display.c" \
                "$QEMU_DIR/hw/display/allwinner-v3s-display.c"
+install -Dm644 "$LICHEE_SRC/include/hw/gpio/allwinner-v3s-pio.h" \
+               "$QEMU_DIR/include/hw/gpio/allwinner-v3s-pio.h"
+install -Dm644 "$LICHEE_SRC/hw/gpio/allwinner-v3s-pio.c" \
+               "$QEMU_DIR/hw/gpio/allwinner-v3s-pio.c"
+install -Dm644 "$LICHEE_SRC/include/hw/timer/allwinner-v3s-hstimer.h" \
+               "$QEMU_DIR/include/hw/timer/allwinner-v3s-hstimer.h"
+install -Dm644 "$LICHEE_SRC/hw/timer/allwinner-v3s-hstimer.c" \
+               "$QEMU_DIR/hw/timer/allwinner-v3s-hstimer.c"
 
 echo "==> Wiring meson.build / Kconfig (idempotent)"
 
@@ -42,6 +50,18 @@ fi
 if ! grep -q "allwinner-v3s-display" hw/display/meson.build; then
     echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-display.c'))" \
         >> hw/display/meson.build
+fi
+
+# hw/gpio/meson.build — PIO
+if ! grep -q "allwinner-v3s-pio" hw/gpio/meson.build; then
+    echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-pio.c'))" \
+        >> hw/gpio/meson.build
+fi
+
+# hw/timer/meson.build — HSTimer
+if ! grep -q "allwinner-v3s-hstimer" hw/timer/meson.build; then
+    echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-hstimer.c'))" \
+        >> hw/timer/meson.build
 fi
 
 # hw/arm/Kconfig — add CONFIG_LICHEE_ZERO (selects ALLWINNER_H3 family for CCU/etc)

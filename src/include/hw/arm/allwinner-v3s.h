@@ -24,6 +24,8 @@
 #include "hw/misc/allwinner-cpucfg.h"
 #include "hw/misc/allwinner-sid.h"
 #include "hw/display/allwinner-v3s-display.h"
+#include "hw/gpio/allwinner-v3s-pio.h"
+#include "hw/timer/allwinner-v3s-hstimer.h"
 #include "target/arm/cpu.h"
 
 enum {
@@ -35,6 +37,7 @@ enum {
     AW_V3S_DEV_CCU,
     AW_V3S_DEV_PIO,
     AW_V3S_DEV_PIT,
+    AW_V3S_DEV_HSTIMER,
     AW_V3S_DEV_UART0,
     AW_V3S_DEV_UART1,
     AW_V3S_DEV_UART2,
@@ -81,6 +84,8 @@ struct AwV3sState {
     AwCpuCfgState cpucfg;
     AwSidState sid;
     AwV3sDisplayState display;
+    AwV3sPioState pio;
+    AwV3sHsTimerState hstimer;
     GICState gic;
 
     MemoryRegion sram_a1;

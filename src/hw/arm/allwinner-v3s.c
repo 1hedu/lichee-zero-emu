@@ -44,6 +44,7 @@ const hwaddr allwinner_v3s_memmap[] = {
     [AW_V3S_DEV_GIC_HYP]    = 0x01c84000,
     [AW_V3S_DEV_GIC_VCPU]   = 0x01c86000,
     [AW_V3S_DEV_CPUCFG]     = 0x01c25c00,
+    [AW_V3S_DEV_HSTIMER]    = 0x01c60000,
     [AW_V3S_DEV_DE2]        = 0x01000000,
     [AW_V3S_DEV_MIXER0]     = 0x01100000,
     [AW_V3S_DEV_TCON0]      = 0x01c0c000,
@@ -64,7 +65,6 @@ static const struct { const char *name; hwaddr base; hwaddr size; } v3s_unimp[] 
     { "mmc0",         0x01c0f000, 4 * KiB  },
     { "spi0",         0x01c05000, 4 * KiB  },
     { "spi1",         0x01c06000, 4 * KiB  },
-    { "pio",          0x01c20800, 1 * KiB  },  /* covered by stub device */
     { "owa",          0x01c21000, 1 * KiB  },  /* SPDIF */
     { "pwm",          0x01c21400, 1 * KiB  },
     { "keyadc",       0x01c21800, 1 * KiB  },
@@ -72,7 +72,6 @@ static const struct { const char *name; hwaddr base; hwaddr size; } v3s_unimp[] 
     { "codec-analog", 0x01c23000, 1 * KiB  },
     { "twi0",         0x01c2ac00, 1 * KiB  },
     { "twi1",         0x01c2b000, 1 * KiB  },
-    { "hstmr",        0x01c60000, 4 * KiB  },
     { "usb0-otg",     0x01c19000, 4 * KiB  },
     { "usb0-phy",     0x01c1a000, 4 * KiB  },
     { "csi0",         0x01cb0000, 320 * KiB },
@@ -110,6 +109,8 @@ static void allwinner_v3s_init(Object *obj)
     object_property_add_alias(obj, "identifier", OBJECT(&s->sid), "identifier");
 
     object_initialize_child(obj, "display", &s->display, TYPE_AW_V3S_DISPLAY);
+    object_initialize_child(obj, "pio",     &s->pio,     TYPE_AW_V3S_PIO);
+    object_initialize_child(obj, "hstimer", &s->hstimer, TYPE_AW_V3S_HSTIMER);
 }
 
 static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
@@ -206,6 +207,21 @@ static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->display), 0, s->memmap[AW_V3S_DEV_DE2]);
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->display), 1, s->memmap[AW_V3S_DEV_MIXER0]);
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->display), 2, s->memmap[AW_V3S_DEV_TCON0]);
+
+    /* PIO — pure GPIO. Virtual peripherals attach via input lines. */
+    sysbus_realize(SYS_BUS_DEVICE(&s->pio), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->pio), 0, s->memmap[AW_V3S_DEV_PIO]);
+
+    /* HSTimer (2 channels) — IRQs to GIC SPI 51/52. */
+    sysbus_realize(SYS_BUS_DEVICE(&s->hstimer), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->hstimer), 0,
+                    s->memmap[AW_V3S_DEV_HSTIMER]);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->hstimer), 0,
+                       qdev_get_gpio_in(DEVICE(&s->gic),
+                                        AW_V3S_GIC_SPI_HSTMR0));
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->hstimer), 1,
+                       qdev_get_gpio_in(DEVICE(&s->gic),
+                                        AW_V3S_GIC_SPI_HSTMR1));
 
     /* UART0 — 16550-compatible, 4-byte register stride, DLAB for baud. */
     serial_mm_init(get_system_memory(), s->memmap[AW_V3S_DEV_UART0], 2,
