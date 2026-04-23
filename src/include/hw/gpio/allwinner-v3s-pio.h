@@ -21,6 +21,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(AwV3sPioState, AW_V3S_PIO)
 #define AW_V3S_PIO_IOSIZE       0x400
 #define AW_V3S_PIO_NUM_PORTS    7      /* PB..PH */
 #define AW_V3S_PIO_PINS_PER_PORT 32
+#define AW_V3S_PIO_TOTAL_PINS   (AW_V3S_PIO_NUM_PORTS * AW_V3S_PIO_PINS_PER_PORT)
 
 struct AwV3sPioState {
     /*< private >*/
@@ -34,6 +35,18 @@ struct AwV3sPioState {
      * Bits here OR into the pin's DAT register on read. Kept separate
      * from `regs` so guest writes don't clobber externally-driven bits. */
     uint32_t ext_in[AW_V3S_PIO_NUM_PORTS];
+
+    /* Per-pin output notifications: fired when the effective "host
+     * driving level" changes for a pin. A pin is host-driven low iff
+     * CFG nibble == 0x1 (output mode) AND the DAT bit is 0. Otherwise
+     * the line is released and we report level=1 (i.e. the pull-up, or
+     * whatever external peripheral is attached). Peripherals watching a
+     * pin subscribe to the matching gpio_out line. */
+    qemu_irq pin_out[AW_V3S_PIO_TOTAL_PINS];
+
+    /* Cached effective level mask per port so we can detect edges on
+     * any write that could have moved them. */
+    uint32_t eff_level[AW_V3S_PIO_NUM_PORTS];
 };
 
 #endif /* HW_GPIO_ALLWINNER_V3S_PIO_H */

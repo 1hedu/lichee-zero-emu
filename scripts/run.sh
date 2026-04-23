@@ -23,11 +23,19 @@ BIN="${1:-$DEFAULT_BIN}"
 [ -x "$QEMU" ] || { echo "Build QEMU first: scripts/patch-and-build.sh"; exit 1; }
 [ -f "$BIN" ] || { echo "Not found: $BIN"; exit 1; }
 
+#
+# icount locks QEMU's virtual clock to instruction count, giving the
+# sub-microsecond timer granularity the N64 controller's 1µs/3µs
+# pulse-width protocol needs. Without it, virtual timer expiries bunch
+# up at ~20µs resolution and every protocol-decoded bit times out.
+#
+ICOUNT_OPTS="-icount shift=auto,align=off,sleep=on"
+
 echo "==> Running $BIN on lichee-zero"
 if [ "$WITH_DISPLAY" = 1 ]; then
     exec "$QEMU" -M lichee-zero -m 64 -kernel "$BIN" \
-                 -serial stdio -display sdl
+                 $ICOUNT_OPTS -serial stdio -display sdl
 else
     exec "$QEMU" -M lichee-zero -m 64 -kernel "$BIN" \
-                 -serial stdio -display none
+                 $ICOUNT_OPTS -serial stdio -display none
 fi

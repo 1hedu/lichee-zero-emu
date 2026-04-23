@@ -18,6 +18,13 @@
 #include "hw/loader.h"
 #include "sysemu/reset.h"
 #include "hw/arm/allwinner-v3s.h"
+#include "hw/input/virt-n64-pad.h"
+
+/* PE20 — single-wire N64 data line on the Lichee Pi Zero's pin header
+ * as convention'd by the Jupiter SDK's lib/input.c. */
+#define LICHEE_ZERO_N64_PORT     4      /* port E */
+#define LICHEE_ZERO_N64_PIN      20
+#define LICHEE_ZERO_N64_PIO_LINE (LICHEE_ZERO_N64_PORT * 32 + LICHEE_ZERO_N64_PIN)
 
 /* Physical entry point: U-Boot `go 0x41000000` jumps here. */
 #define LICHEE_ZERO_PAYLOAD_ADDR   0x41000000ULL
@@ -77,6 +84,26 @@ static void lichee_zero_init(MachineState *machine)
                          machine->kernel_filename, load_at);
             exit(1);
         }
+    }
+
+    /*
+     * Attach a virtual N64 pad to PE20, matching the wiring the Jupiter
+     * SDK's lib/input.c expects when initialized with INPUT_N64. Keyboard
+     * → controller mapping lives in the pad device. Hardcoded for now;
+     * future work can add -machine lichee-zero,controller=snes|genesis
+     * variants.
+     */
+    {
+        DeviceState *pad = qdev_new(TYPE_VIRT_N64_PAD);
+        object_property_add_child(OBJECT(machine), "n64pad", OBJECT(pad));
+        qdev_realize_and_unref(pad, NULL, &error_abort);
+
+        /* pad drives the PIO's ext_in for PE20 */
+        qdev_connect_gpio_out(pad, 0,
+            qdev_get_gpio_in(DEVICE(&soc->pio), LICHEE_ZERO_N64_PIO_LINE));
+        /* PIO notifies pad when the guest rewrites PE20 */
+        qdev_connect_gpio_out(DEVICE(&soc->pio), LICHEE_ZERO_N64_PIO_LINE,
+            qdev_get_gpio_in(pad, 0));
     }
 
     qemu_register_reset(lichee_zero_cpu_reset, &soc->cpus[0]);

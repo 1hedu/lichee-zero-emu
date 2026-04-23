@@ -37,6 +37,10 @@ install -Dm644 "$LICHEE_SRC/include/hw/timer/allwinner-v3s-hstimer.h" \
                "$QEMU_DIR/include/hw/timer/allwinner-v3s-hstimer.h"
 install -Dm644 "$LICHEE_SRC/hw/timer/allwinner-v3s-hstimer.c" \
                "$QEMU_DIR/hw/timer/allwinner-v3s-hstimer.c"
+install -Dm644 "$LICHEE_SRC/include/hw/input/virt-n64-pad.h" \
+               "$QEMU_DIR/include/hw/input/virt-n64-pad.h"
+install -Dm644 "$LICHEE_SRC/hw/input/virt-n64-pad.c" \
+               "$QEMU_DIR/hw/input/virt-n64-pad.c"
 
 echo "==> Wiring meson.build / Kconfig (idempotent)"
 
@@ -62,6 +66,12 @@ fi
 if ! grep -q "allwinner-v3s-hstimer" hw/timer/meson.build; then
     echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-hstimer.c'))" \
         >> hw/timer/meson.build
+fi
+
+# hw/input/meson.build — virtual N64 pad
+if ! grep -q "virt-n64-pad" hw/input/meson.build; then
+    echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('virt-n64-pad.c'))" \
+        >> hw/input/meson.build
 fi
 
 # hw/arm/Kconfig — add CONFIG_LICHEE_ZERO (selects ALLWINNER_H3 family for CCU/etc)
