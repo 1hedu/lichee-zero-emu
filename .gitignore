@@ -1,6 +1,7 @@
 # Build artifacts from jupiter .bin test binaries we drop in docs/
 docs/*.bin
 docs/*.elf
+docs/*.raw
 
 # Editor / OS cruft
 .vscode/
