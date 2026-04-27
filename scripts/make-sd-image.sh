@@ -4,27 +4,32 @@
 set -euo pipefail
 
 IMG="${1:-/mnt/c/Users/darek/licheeEmu/docs/sd.img}"
+TOTAL_MIB="${TOTAL_MIB:-1024}"      # default 1 GiB so post-FAT region exists
+FAT_MIB="${FAT_MIB:-128}"           # FAT16 partition size
 PART="$(mktemp)"
 trap 'rm -f "$PART"' EXIT
 
-dd if=/dev/zero of="$PART" bs=1M count=15 status=none
+# Build the FAT partition image first.
+dd if=/dev/zero of="$PART" bs=1M count="$FAT_MIB" status=none
 mkfs.fat -F 16 -n LICHEE "$PART" > /dev/null
 
-dd if=/dev/zero of="$IMG" bs=1M count=16 status=none
+# Sparse full SD image, then drop the partition into it at sector 2048.
+dd if=/dev/zero of="$IMG" bs=1M count=0 seek="$TOTAL_MIB" status=none
 dd if="$PART" of="$IMG" bs=1M seek=1 conv=notrunc status=none
 
-python3 - "$IMG" <<'PYEOF'
+python3 - "$IMG" "$FAT_MIB" <<'PYEOF'
 import struct, sys
-img = open(sys.argv[1], "r+b")
-# MBR partition entry @ 0x1BE: bootable=80, CHS start (placeholder), type=06 FAT16,
-# CHS end (placeholder), LBA start=2048, sector count=30720 (15 MiB).
+img_path  = sys.argv[1]
+fat_mib   = int(sys.argv[2])
+fat_secs  = fat_mib * 1024 * 1024 // 512
+img = open(img_path, "r+b")
 img.seek(0x1BE)
-img.write(struct.pack("<B3sB3sII", 0x80, b"\x00\x02\x03", 0x06, b"\xff\xff\xff", 2048, 30720))
-# Boot signature
+img.write(struct.pack("<B3sB3sII", 0x80, b"\x00\x02\x03", 0x06,
+                      b"\xff\xff\xff", 2048, fat_secs))
 img.seek(0x1FE)
 img.write(b"\x55\xaa")
 img.close()
-print(f"wrote MBR + partition table to {sys.argv[1]}")
+print(f"wrote MBR (FAT16, start LBA 2048, {fat_secs} sectors) to {img_path}")
 PYEOF
 
 ls -la "$IMG"
