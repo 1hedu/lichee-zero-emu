@@ -38,11 +38,21 @@ if ! pactl info >/dev/null 2>&1; then
     AUDIO_OPTS="-audio none,model=allwinner-v3s-codec"
 fi
 
+# Plug an SD card image if one is sitting next to this script. Real HW
+# wants a card present for the sdmmc example to do anything useful.
+SD_IMG="$(dirname "$0")/../docs/sd.img"
+SD_OPTS=""
+if [ -f "$SD_IMG" ]; then
+    SD_OPTS="-drive if=sd,file=$SD_IMG,format=raw"
+fi
+
 echo "==> Running $BIN on lichee-zero"
 if [ "$WITH_DISPLAY" = 1 ]; then
     exec "$QEMU" -M lichee-zero -m 64 -kernel "$BIN" \
-                 $ICOUNT_OPTS $AUDIO_OPTS -serial stdio -display sdl
+                 $ICOUNT_OPTS $AUDIO_OPTS $SD_OPTS \
+                 -serial stdio -display sdl
 else
     exec "$QEMU" -M lichee-zero -m 64 -kernel "$BIN" \
-                 $ICOUNT_OPTS $AUDIO_OPTS -serial stdio -display none
+                 $ICOUNT_OPTS $AUDIO_OPTS $SD_OPTS \
+                 -serial stdio -display none
 fi

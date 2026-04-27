@@ -16,6 +16,9 @@
 #include "hw/boards.h"
 #include "hw/qdev-properties.h"
 #include "hw/loader.h"
+#include "hw/sd/sd.h"
+#include "sysemu/blockdev.h"
+#include "sysemu/block-backend.h"
 #include "sysemu/reset.h"
 #include "hw/arm/allwinner-v3s.h"
 #include "hw/input/virt-n64-pad.h"
@@ -62,6 +65,17 @@ static void lichee_zero_init(MachineState *machine)
                             &error_abort);
 
     qdev_realize(DEVICE(soc), NULL, &error_abort);
+
+    /* Plug an SD card image (if -drive if=sd,file=... was passed) into
+     * the SoC's sd-bus. Matches orangepi-pc's pattern. */
+    {
+        DriveInfo *di = drive_get(IF_SD, 0, 0);
+        BlockBackend *blk = di ? blk_by_legacy_dinfo(di) : NULL;
+        BusState *bus = qdev_get_child_bus(DEVICE(soc), "sd-bus");
+        DeviceState *carddev = qdev_new(TYPE_SD_CARD);
+        qdev_prop_set_drive_err(carddev, "drive", blk, &error_fatal);
+        qdev_realize_and_unref(carddev, bus, &error_fatal);
+    }
 
     /* DDR2 DRAM at 0x40000000. */
     memory_region_add_subregion(get_system_memory(),

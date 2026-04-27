@@ -23,6 +23,7 @@
 #include "hw/misc/allwinner-h3-sysctrl.h"
 #include "hw/misc/allwinner-cpucfg.h"
 #include "hw/misc/allwinner-sid.h"
+#include "hw/sd/allwinner-sdhost.h"
 #include "hw/display/allwinner-v3s-display.h"
 #include "hw/gpio/allwinner-v3s-pio.h"
 #include "hw/timer/allwinner-v3s-hstimer.h"
@@ -42,6 +43,7 @@ enum {
     AW_V3S_DEV_HSTIMER,
     AW_V3S_DEV_DMA,
     AW_V3S_DEV_CODEC,
+    AW_V3S_DEV_MMC0,
     AW_V3S_DEV_UART0,
     AW_V3S_DEV_UART1,
     AW_V3S_DEV_UART2,
@@ -66,6 +68,7 @@ enum {
     AW_V3S_GIC_SPI_UART2    =  2,
     AW_V3S_GIC_SPI_TIMER0   = 18,
     AW_V3S_GIC_SPI_TIMER1   = 19,
+    AW_V3S_GIC_SPI_MMC0     = 23,
     AW_V3S_GIC_SPI_DMA      = 50,
     AW_V3S_GIC_SPI_HSTMR0   = 51,
     AW_V3S_GIC_SPI_HSTMR1   = 52,
@@ -92,6 +95,7 @@ struct AwV3sState {
     AwV3sHsTimerState hstimer;
     AwV3sDmaState dma;
     AwV3sCodecState codec;
+    AwSdHostState mmc0;
     GICState gic;
 
     MemoryRegion sram_a1;

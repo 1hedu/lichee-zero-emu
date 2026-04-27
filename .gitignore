@@ -2,6 +2,7 @@
 docs/*.bin
 docs/*.elf
 docs/*.raw
+docs/*.img
 
 # Editor / OS cruft
 .vscode/
