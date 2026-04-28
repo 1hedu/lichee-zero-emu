@@ -28,11 +28,27 @@ OBJECT_DECLARE_SIMPLE_TYPE(VirtN64PadState, VIRT_N64_PAD)
 
 typedef enum {
     N64_IDLE,
-    N64_RX_WAIT,    /* host is sending command; we wait for it to end */
+    N64_RX,         /* host is mid-command, decoding bits as they arrive */
+    N64_RX_DONE,    /* command decoded, waiting for host stop bit + settle */
     N64_TX_LOW,
     N64_TX_HIGH,
     N64_TX_STOP,
 } VirtN64State;
+
+/* N64 Joybus commands the pad needs to handle. 0x01 is the
+ * read-button-state command — the only one our pre-cpak version handled.
+ * The 0x00/0x02/0x03 set is what cpak.c uses for the Controller Pak. */
+#define N64_CMD_INFO     0x00
+#define N64_CMD_BTNSTATE 0x01
+#define N64_CMD_READ32   0x02
+#define N64_CMD_WRITE32  0x03
+
+/* Real cpak addresses run 0x0000..0xFFFF (16-bit). The lower 32 KB is
+ * user data; the upper 32 KB is config/status space, but Jupiter's
+ * probe writes block 0x400 (offset 0x8000) and expects readback, so we
+ * back the full 64 KB and let it behave like flat RAM. */
+#define N64_CPAK_SIZE    (64 * 1024)
+#define N64_CPAK_BLOCK   32
 
 struct VirtN64PadState {
     /*< private >*/
@@ -58,12 +74,27 @@ struct VirtN64PadState {
     /* Protocol FSM */
     VirtN64State state;
     QEMUTimer   *tmr;
-    uint32_t     tx_frame;    /* 32 bits being shifted out */
-    int          tx_bit_pos;  /* 31..0 */
-    bool         current_bit; /* value of bit currently being transmitted */
 
-    /* For detecting the host's first falling edge. */
+    /* RX side — host is bit-banging command bytes at us. We timestamp
+     * each falling edge of the line and measure the rising-edge delta
+     * (≤2 µs ≈ bit 1, ≈3 µs ≈ bit 0). */
+    uint8_t      rx_bytes[40];     /* max command = 35 B (write32) */
+    int          rx_bits;          /* bits decoded so far */
+    int          rx_expected_bits; /* set after first byte decoded */
+    int64_t      rx_low_ns;        /* timestamp of most recent falling edge */
+
+    /* TX side — generalized to a byte buffer for cpak responses up to
+     * 33 B (read32) instead of a hard 32-bit register. */
+    uint8_t      tx_bytes[40];
+    int          tx_total_bits;
+    int          tx_bit_idx;
+    bool         current_bit;
+
+    /* For detecting host edges. */
     bool prev_host_level;
+
+    /* 32 KB Controller Pak backing storage. */
+    uint8_t      cpak[N64_CPAK_SIZE];
 
     QemuInputHandlerState *kbd_handler;
 };
