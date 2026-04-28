@@ -20,6 +20,7 @@
 #include "qapi/error.h"
 #include "hw/sysbus.h"
 #include "hw/qdev-properties.h"
+#include "exec/address-spaces.h"
 #include "audio/audio.h"
 #include "hw/audio/allwinner-v3s-codec.h"
 #include "hw/dma/allwinner-v3s-dma.h"
@@ -39,10 +40,49 @@
 #define FIFOC_DRQ_EN          (1u << 4)
 #define FIFOC_FLUSH           (1u << 0)
 
-/* Sample-rate code (bits 31:29). V3s datasheet §7.3. */
-static const uint32_t codec_rates[8] = {
-    48000, 32000, 24000, 16000, 12000, 8000, 192000, 96000,
+/* DAC FIFO sample-rate code (FIFOC bits 31:29) → MCLK divider against
+ * PLL_AUDIO output. Per the V3s codec datasheet §7.3, fed by PLL_AUDIO
+ * via the AC_DIG_CLK module clock. The previous fixed `Hz` table was a
+ * lie that ignored the guest's PLL_AUDIO reprogramming and made
+ * unconventional rates (e.g. Jupiter's 11025 Hz path that runs PLL low
+ * + FS=2) come out at the wrong pitch on real HW.
+ *
+ * Note: divisor 0 is invalid in the table position for the high-rate
+ * codes (192000/96000 — codes 6 and 7) which use specially scaled
+ * dividers; we pass them through as-is for completeness. */
+static const uint32_t codec_divs[8] = {
+    512, 768, 1024, 1536, 2048, 3072, 128, 256,
 };
+
+/* Read PLL_AUDIO_CTRL from the CCU and decode it to Hz. Field layout:
+ *   bits 4:0   M_factor   (encoded value, divisor = M+1)
+ *   bits 14:8  N_factor   (encoded value, multiplier = N+1)
+ *   bits 17:16 P_factor   (encoded value, divisor = P+1)
+ *   bit  31    PLL_EN
+ *
+ *   f_pll = 24 MHz * (N+1) / ((M+1) * (P+1))
+ *
+ * Validated against Jupiter's audio.c rate table:
+ *   0x80035514 → 24.571 MHz   (label 48000)
+ *   0x80034E14 → 22.571 MHz   (label 44100 / and the 11025 alias path)
+ *   0x80037A15 → 33.545 MHz   (label 65536)
+ *   0x80011815 → 13.636 MHz   (label 53267)
+ */
+static uint32_t pll_audio_hz(void)
+{
+    uint32_t reg = 0;
+    address_space_read(&address_space_memory, 0x01C20008,
+                       MEMTXATTRS_UNSPECIFIED, &reg, sizeof reg);
+    if (!(reg & (1u << 31))) {
+        return 0;  /* PLL disabled — fall back to the canonical 24.576 MHz
+                     elsewhere if needed. */
+    }
+    uint32_t m = (reg >>  0) & 0x1F;
+    uint32_t n = (reg >>  8) & 0x7F;
+    uint32_t p = (reg >> 16) & 0x3;
+    uint64_t hz = 24000000ULL * (n + 1) / ((m + 1) * (p + 1));
+    return (uint32_t)hz;
+}
 
 static void codec_audio_callback(void *opaque, int avail);
 
@@ -52,7 +92,16 @@ static void codec_update_format(AwV3sCodecState *s)
     uint32_t fs    = (fifoc >> FIFOC_FS_SHIFT) & 0x7;
     uint32_t mode  = (fifoc & FIFOC_FIFO_MODE_MASK) >> FIFOC_FIFO_MODE_SHIFT;
 
-    uint32_t new_rate = codec_rates[fs];
+    /* Compute actual codec output rate from current PLL_AUDIO ÷ MCLK
+     * divisor. If PLL is disabled (guest hasn't programmed it yet), fall
+     * back to the canonical 24.576 MHz so the cold-boot path produces a
+     * sensible 48 kHz default. */
+    uint32_t pll = pll_audio_hz();
+    if (pll == 0) {
+        pll = 24576000;
+    }
+    uint32_t new_rate = pll / codec_divs[fs];
+
     /* Jupiter's audio pipeline is 16-bit mono regardless of what FIFOC
      * says about stereo — mix_buf is int16 per slot and each DMA word
      * is one mono sample. Force mono on the host side. */
