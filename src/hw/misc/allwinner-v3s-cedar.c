@@ -88,16 +88,136 @@ static uint32_t vld_addr_decode(uint32_t v)
 /* ------------------------------------------------------------------ */
 
 #ifdef CONFIG_LIBAVCODEC
+/* ---- minimal H.264 baseline SPS + PPS bitstream synth -------------
+ *
+ * Jupiter's vbin format stores per-frame slice NALs only — no SPS/PPS.
+ * Real Cedar VE doesn't need them in the stream because the guest pokes
+ * those parameters through VE(0x200..0x21C) registers. libavcodec on
+ * the host expects standard H.264 with SPS+PPS, so we synthesize them
+ * from mb_w / mb_h / pic_init_qp once and feed them as extradata at
+ * decoder open time.
+ *
+ * Baseline-only: profile_idc=66, no CABAC, no B-frames, frame_mbs_only=1,
+ * no cropping, no VUI. Matches what wc1_video_pack.py asks x264 for.
+ */
+
+typedef struct {
+    uint8_t buf[64];
+    int     bit_off;
+} bit_writer_t;
+
+static void bw_init(bit_writer_t *w) {
+    memset(w, 0, sizeof *w);
+}
+static void bw_put(bit_writer_t *w, uint32_t value, int nbits) {
+    for (int i = nbits - 1; i >= 0; i--) {
+        int bit = (value >> i) & 1;
+        if (bit) w->buf[w->bit_off >> 3] |= (1u << (7 - (w->bit_off & 7)));
+        w->bit_off++;
+    }
+}
+static void bw_ue(bit_writer_t *w, uint32_t v) {
+    /* Exp-Golomb unsigned: code(v) = (k zeros)(1)(k bits of v+1).
+     * Equivalently: write v+1 in binary, prepend (bit_count - 1) zeros. */
+    uint32_t x = v + 1;
+    int n = 0;
+    for (uint32_t t = x; t; t >>= 1) n++;
+    for (int i = 0; i < n - 1; i++) bw_put(w, 0, 1);
+    bw_put(w, x, n);
+}
+static int  bw_finish(bit_writer_t *w) {
+    /* RBSP trailing: 1 stop bit, then zero-pad to byte. */
+    bw_put(w, 1, 1);
+    while (w->bit_off & 7) bw_put(w, 0, 1);
+    return w->bit_off >> 3;
+}
+
+static int build_sps(uint8_t *out, uint32_t mb_w, uint32_t mb_h)
+{
+    bit_writer_t w; bw_init(&w);
+    bw_put(&w, 0x67, 8);          /* NAL: ref_idc=3, type=7 (SPS) */
+    bw_put(&w, 66, 8);            /* profile_idc = baseline */
+    bw_put(&w, 0xC0, 8);          /* constraint_set0+1=1, others=0; reserved=0 */
+    bw_put(&w, 30, 8);            /* level_idc = 3.0 */
+    bw_ue(&w, 0);                 /* seq_parameter_set_id */
+    bw_ue(&w, 0);                 /* log2_max_frame_num_minus4 */
+    bw_ue(&w, 2);                 /* pic_order_cnt_type = 2 (no POC) */
+    bw_ue(&w, 1);                 /* num_ref_frames */
+    bw_put(&w, 0, 1);             /* gaps_in_frame_num_value_allowed */
+    bw_ue(&w, mb_w - 1);          /* pic_width_in_mbs_minus1 */
+    bw_ue(&w, mb_h - 1);          /* pic_height_in_map_units_minus1 */
+    bw_put(&w, 1, 1);             /* frame_mbs_only_flag */
+    bw_put(&w, 1, 1);             /* direct_8x8_inference_flag */
+    bw_put(&w, 0, 1);             /* frame_cropping_flag */
+    bw_put(&w, 0, 1);             /* vui_parameters_present_flag */
+    int n = bw_finish(&w);
+    memcpy(out, w.buf, n);
+    return n;
+}
+static int build_pps(uint8_t *out, int pic_init_qp)
+{
+    bit_writer_t w; bw_init(&w);
+    bw_put(&w, 0x68, 8);          /* NAL: ref_idc=3, type=8 (PPS) */
+    bw_ue(&w, 0);                 /* pic_parameter_set_id */
+    bw_ue(&w, 0);                 /* seq_parameter_set_id */
+    bw_put(&w, 0, 1);             /* entropy_coding_mode_flag = 0 (CAVLC) */
+    bw_put(&w, 0, 1);             /* bottom_field_pic_order_in_frame_present_flag */
+    bw_ue(&w, 0);                 /* num_slice_groups_minus1 */
+    bw_ue(&w, 0);                 /* num_ref_idx_l0_default_active_minus1 */
+    bw_ue(&w, 0);                 /* num_ref_idx_l1_default_active_minus1 */
+    bw_put(&w, 0, 1);             /* weighted_pred_flag */
+    bw_put(&w, 0, 2);             /* weighted_bipred_idc */
+    int qp_minus26 = pic_init_qp - 26;
+    /* signed exp-Golomb: 2|x|, sign-shifted. */
+    int abs_q = qp_minus26 < 0 ? -qp_minus26 : qp_minus26;
+    int code = qp_minus26 <= 0 ? (-2 * qp_minus26) : (2 * qp_minus26 - 1);
+    (void)abs_q;
+    bw_ue(&w, (uint32_t)code);    /* pic_init_qp_minus26 */
+    bw_ue(&w, 0);                 /* pic_init_qs_minus26 */
+    bw_ue(&w, 0);                 /* chroma_qp_index_offset (signed=0 → ue=0) */
+    bw_put(&w, 1, 1);             /* deblocking_filter_control_present_flag */
+    bw_put(&w, 0, 1);             /* constrained_intra_pred_flag */
+    bw_put(&w, 0, 1);             /* redundant_pic_cnt_present_flag */
+    int n = bw_finish(&w);
+    memcpy(out, w.buf, n);
+    return n;
+}
+
 static void cedar_codec_open(AwV3sCedarState *s)
 {
     if (s->have_codec) return;
-    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-    if (!codec) {
-        qemu_log_mask(LOG_GUEST_ERROR, "cedar: avcodec_find_decoder(H264) failed\n");
-        return;
+    /* Need dimensions to build SPS. They come from VE(0x200) which the
+     * guest must have written before triggering decode. */
+    uint32_t param1 = s->regs[VE_AVC_SHS_PARAM1 / 4];
+    uint32_t mb_w = ((param1 >> 8) & 0xFF) + 1;
+    uint32_t mb_h = ((param1 >> 0) & 0xFF) + 1;
+    if (mb_w < 2 || mb_h < 2 || mb_w > 64 || mb_h > 64) {
+        return;  /* bogus dims; postpone codec open */
     }
+    /* Pull pic_init_qp out of VE(0x21C) — low 6 bits of slice QP. */
+    uint32_t param5 = s->regs[VE_AVC_SHS_PARAM5 / 4];
+    int pic_init_qp = (int)(param5 & 0x3F);
+    if (pic_init_qp < 1) pic_init_qp = 25;
+
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+    if (!codec) return;
     AVCodecContext *ctx = avcodec_alloc_context3(codec);
     if (!ctx) return;
+
+    /* Build SPS + PPS, slap them together with annex-B start codes,
+     * hand to the codec as extradata so avcodec_open2 parses them. */
+    static const uint8_t startcode[4] = { 0x00, 0x00, 0x00, 0x01 };
+    uint8_t sps[64], pps[32];
+    int sps_n = build_sps(sps, mb_w, mb_h);
+    int pps_n = build_pps(pps, pic_init_qp);
+    int total = (4 + sps_n) + (4 + pps_n);
+    ctx->extradata = av_mallocz(total + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!ctx->extradata) { avcodec_free_context(&ctx); return; }
+    ctx->extradata_size = total;
+    uint8_t *p = ctx->extradata;
+    memcpy(p, startcode, 4); p += 4; memcpy(p, sps, sps_n); p += sps_n;
+    memcpy(p, startcode, 4); p += 4; memcpy(p, pps, pps_n);
+
     if (avcodec_open2(ctx, codec, NULL) < 0) {
         avcodec_free_context(&ctx);
         return;
@@ -123,12 +243,25 @@ static int cedar_decode_frame(AwV3sCedarState *s,
     AVFrame  *frame     = (AVFrame *)s->avframe;
     AVPacket *pkt       = (AVPacket *)s->avpkt;
 
-    uint8_t *buf = av_malloc(nal_len + AV_INPUT_BUFFER_PADDING_SIZE);
+    /* libavcodec's H.264 parser, in its default annex-B mode, requires
+     * a 00 00 00 01 start code so it can find NAL boundaries. The two
+     * paths in lib/cedar.c stage their bitstream differently:
+     *   - cedar_video_av (NAL_STAGE) prepends start code itself; we
+     *     read it back here unchanged.
+     *   - cedar_h264_decode (BUF_INPUT) strips the start code via
+     *     find_nal() and writes only the NAL payload.
+     * Always prepend a fresh start code so both paths feed libavcodec
+     * something it can split. Idempotent — extra start codes are fine,
+     * the parser just notices an empty NAL between them. */
+    static const uint8_t startcode[4] = { 0x00, 0x00, 0x00, 0x01 };
+    uint8_t *buf = av_malloc(sizeof startcode + nal_len +
+                             AV_INPUT_BUFFER_PADDING_SIZE);
     if (!buf) return -1;
-    memcpy(buf, nal, nal_len);
-    memset(buf + nal_len, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    memcpy(buf, startcode, sizeof startcode);
+    memcpy(buf + sizeof startcode, nal, nal_len);
+    memset(buf + sizeof startcode + nal_len, 0, AV_INPUT_BUFFER_PADDING_SIZE);
     pkt->data = buf;
-    pkt->size = (int)nal_len;
+    pkt->size = (int)(sizeof startcode + nal_len);
 
     int rc = avcodec_send_packet(ctx, pkt);
     if (rc < 0) {
