@@ -48,6 +48,7 @@ const hwaddr allwinner_v3s_memmap[] = {
     [AW_V3S_DEV_DMA]        = 0x01c02000,
     [AW_V3S_DEV_CODEC]      = 0x01c22c00,
     [AW_V3S_DEV_MMC0]       = 0x01c0f000,
+    [AW_V3S_DEV_CEDAR]      = 0x01c0e000,
     [AW_V3S_DEV_DE2]        = 0x01000000,
     [AW_V3S_DEV_MIXER0]     = 0x01100000,
     [AW_V3S_DEV_TCON0]      = 0x01c0c000,
@@ -63,7 +64,6 @@ const hwaddr allwinner_v3s_memmap[] = {
  * give them real device models.
  */
 static const struct { const char *name; hwaddr base; hwaddr size; } v3s_unimp[] = {
-    { "ve",           0x01c0e000, 4 * KiB  },  /* CedarVE decoder  */
     { "spi0",         0x01c05000, 4 * KiB  },
     { "spi1",         0x01c06000, 4 * KiB  },
     { "owa",          0x01c21000, 1 * KiB  },  /* SPDIF */
@@ -114,6 +114,7 @@ static void allwinner_v3s_init(Object *obj)
     object_initialize_child(obj, "dma",     &s->dma,     TYPE_AW_V3S_DMA);
     object_initialize_child(obj, "codec",   &s->codec,   TYPE_AW_V3S_CODEC);
     object_initialize_child(obj, "mmc0",    &s->mmc0,    TYPE_AW_SDHOST_SUN5I);
+    object_initialize_child(obj, "cedar",   &s->cedar,   TYPE_AW_V3S_CEDAR);
 }
 
 static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
@@ -250,6 +251,11 @@ static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
                                         AW_V3S_GIC_SPI_MMC0));
     object_property_add_alias(OBJECT(s), "sd-bus", OBJECT(&s->mmc0),
                               "sd-bus");
+
+    /* Cedar VE — H.264 decoder backed by host libavcodec. */
+    sysbus_realize(SYS_BUS_DEVICE(&s->cedar), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(&s->cedar), 0,
+                    s->memmap[AW_V3S_DEV_CEDAR]);
 
     /* UART0 — 16550-compatible, 4-byte register stride, DLAB for baud. */
     serial_mm_init(get_system_memory(), s->memmap[AW_V3S_DEV_UART0], 2,

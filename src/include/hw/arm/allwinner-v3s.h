@@ -24,6 +24,7 @@
 #include "hw/misc/allwinner-cpucfg.h"
 #include "hw/misc/allwinner-sid.h"
 #include "hw/sd/allwinner-sdhost.h"
+#include "hw/misc/allwinner-v3s-cedar.h"
 #include "hw/display/allwinner-v3s-display.h"
 #include "hw/gpio/allwinner-v3s-pio.h"
 #include "hw/timer/allwinner-v3s-hstimer.h"
@@ -44,6 +45,7 @@ enum {
     AW_V3S_DEV_DMA,
     AW_V3S_DEV_CODEC,
     AW_V3S_DEV_MMC0,
+    AW_V3S_DEV_CEDAR,
     AW_V3S_DEV_UART0,
     AW_V3S_DEV_UART1,
     AW_V3S_DEV_UART2,
@@ -96,6 +98,7 @@ struct AwV3sState {
     AwV3sDmaState dma;
     AwV3sCodecState codec;
     AwSdHostState mmc0;
+    AwV3sCedarState cedar;
     GICState gic;
 
     MemoryRegion sram_a1;

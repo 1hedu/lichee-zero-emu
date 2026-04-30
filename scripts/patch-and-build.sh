@@ -49,6 +49,10 @@ install -Dm644 "$LICHEE_SRC/include/hw/audio/allwinner-v3s-codec.h" \
                "$QEMU_DIR/include/hw/audio/allwinner-v3s-codec.h"
 install -Dm644 "$LICHEE_SRC/hw/audio/allwinner-v3s-codec.c" \
                "$QEMU_DIR/hw/audio/allwinner-v3s-codec.c"
+install -Dm644 "$LICHEE_SRC/include/hw/misc/allwinner-v3s-cedar.h" \
+               "$QEMU_DIR/include/hw/misc/allwinner-v3s-cedar.h"
+install -Dm644 "$LICHEE_SRC/hw/misc/allwinner-v3s-cedar.c" \
+               "$QEMU_DIR/hw/misc/allwinner-v3s-cedar.c"
 
 echo "==> Wiring meson.build / Kconfig (idempotent)"
 
@@ -93,6 +97,30 @@ if ! grep -q "allwinner-v3s-codec" hw/audio/meson.build; then
     echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-codec.c'))" \
         >> hw/audio/meson.build
 fi
+
+# hw/misc/meson.build — V3s Cedar VE. Wire libavcodec/libavutil if pkg-config
+# can find them; otherwise the device compiles in stub mode (decode returns
+# error and guest sees green-fail frames as before).
+# Use sed-stripable BEGIN/END markers so we can re-emit the block on every
+# run instead of relying on a one-shot idempotency guard.
+sed -i '/# >>> licheeEmu cedar BEGIN/,/# <<< licheeEmu cedar END/d' \
+    hw/misc/meson.build
+cat >> hw/misc/meson.build <<'EOF'
+# >>> licheeEmu cedar BEGIN
+cedar_libav = []
+libavcodec_dep = dependency('libavcodec', required: false)
+libavutil_dep  = dependency('libavutil',  required: false)
+if libavcodec_dep.found() and libavutil_dep.found()
+  # declare_dependency lets us bundle the libs AND the -D macro into one
+  # object that system_ss.add accepts as a single dependency entry.
+  cedar_libav = declare_dependency(
+    dependencies: [libavcodec_dep, libavutil_dep],
+    compile_args: ['-DCONFIG_LIBAVCODEC=1'])
+endif
+system_ss.add(when: 'CONFIG_LICHEE_ZERO',
+              if_true: [files('allwinner-v3s-cedar.c'), cedar_libav])
+# <<< licheeEmu cedar END
+EOF
 
 # hw/arm/Kconfig — add CONFIG_LICHEE_ZERO (selects ALLWINNER_H3 family for CCU/etc)
 if ! grep -q "config LICHEE_ZERO" hw/arm/Kconfig; then
