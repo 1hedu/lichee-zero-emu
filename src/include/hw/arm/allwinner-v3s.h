@@ -30,6 +30,7 @@
 #include "hw/timer/allwinner-v3s-hstimer.h"
 #include "hw/dma/allwinner-v3s-dma.h"
 #include "hw/audio/allwinner-v3s-codec.h"
+#include "hw/audio/virt-ym3438.h"
 #include "target/arm/cpu.h"
 
 enum {
@@ -99,6 +100,7 @@ struct AwV3sState {
     AwV3sCodecState codec;
     AwSdHostState mmc0;
     AwV3sCedarState cedar;
+    VirtYm3438State ym3438;
     GICState gic;
 
     MemoryRegion sram_a1;

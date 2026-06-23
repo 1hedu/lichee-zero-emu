@@ -115,6 +115,7 @@ static void allwinner_v3s_init(Object *obj)
     object_initialize_child(obj, "codec",   &s->codec,   TYPE_AW_V3S_CODEC);
     object_initialize_child(obj, "mmc0",    &s->mmc0,    TYPE_AW_SDHOST_SUN5I);
     object_initialize_child(obj, "cedar",   &s->cedar,   TYPE_AW_V3S_CEDAR);
+    object_initialize_child(obj, "ym3438",  &s->ym3438,  TYPE_VIRT_YM3438);
 }
 
 static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
@@ -256,6 +257,32 @@ static void allwinner_v3s_realize(DeviceState *dev, Error **errp)
     sysbus_realize(SYS_BUS_DEVICE(&s->cedar), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->cedar), 0,
                     s->memmap[AW_V3S_DEV_CEDAR]);
+
+    /* Virtual YM3438 (Nuked-OPN2). Snoops PB0-7 + PG0-4 GPIO transitions
+     * from the PIO and feeds Nuked-OPN2; output goes to the host audio
+     * backend. PIO.pin_out[port*32+pin] → ym3438.gpio_in[line]. */
+    sysbus_realize(SYS_BUS_DEVICE(&s->ym3438), &error_fatal);
+    {
+        DeviceState *pio_dev = DEVICE(&s->pio);
+        DeviceState *ym_dev  = DEVICE(&s->ym3438);
+        /* PB = port 1 → PB0..PB7 = lines 32..39 on PIO; map to ym3438 0..7 */
+        for (int p = 0; p < 8; p++) {
+            qdev_connect_gpio_out(pio_dev, 1 * 32 + p,
+                                  qdev_get_gpio_in(ym_dev,
+                                                   VIRT_YM3438_PIN_D0 + p));
+        }
+        /* PG = port 6 → PG0..PG4 = lines 192..196 on PIO */
+        qdev_connect_gpio_out(pio_dev, 6 * 32 + 0,
+                              qdev_get_gpio_in(ym_dev, VIRT_YM3438_PIN_A0));
+        qdev_connect_gpio_out(pio_dev, 6 * 32 + 1,
+                              qdev_get_gpio_in(ym_dev, VIRT_YM3438_PIN_A1));
+        qdev_connect_gpio_out(pio_dev, 6 * 32 + 2,
+                              qdev_get_gpio_in(ym_dev, VIRT_YM3438_PIN_nWR));
+        qdev_connect_gpio_out(pio_dev, 6 * 32 + 3,
+                              qdev_get_gpio_in(ym_dev, VIRT_YM3438_PIN_nCS));
+        qdev_connect_gpio_out(pio_dev, 6 * 32 + 4,
+                              qdev_get_gpio_in(ym_dev, VIRT_YM3438_PIN_nIC));
+    }
 
     /* UART0 — 16550-compatible, 4-byte register stride, DLAB for baud. */
     serial_mm_init(get_system_memory(), s->memmap[AW_V3S_DEV_UART0], 2,

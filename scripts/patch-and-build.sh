@@ -53,6 +53,23 @@ install -Dm644 "$LICHEE_SRC/include/hw/misc/allwinner-v3s-cedar.h" \
                "$QEMU_DIR/include/hw/misc/allwinner-v3s-cedar.h"
 install -Dm644 "$LICHEE_SRC/hw/misc/allwinner-v3s-cedar.c" \
                "$QEMU_DIR/hw/misc/allwinner-v3s-cedar.c"
+install -Dm644 "$LICHEE_SRC/include/hw/audio/virt-ym3438.h" \
+               "$QEMU_DIR/include/hw/audio/virt-ym3438.h"
+install -Dm644 "$LICHEE_SRC/hw/audio/virt-ym3438.c" \
+               "$QEMU_DIR/hw/audio/virt-ym3438.c"
+
+# Vendored Nuked-OPN2 (libvgm flavor) — includes resolve via the original
+# libvgm directory layout (../../stdtype.h, ../snddef.h).
+install -Dm644 "$LICHEE_SRC/third_party/nuked_opn2/stdtype.h" \
+               "$QEMU_DIR/hw/audio/nuked_opn2/stdtype.h"
+install -Dm644 "$LICHEE_SRC/third_party/nuked_opn2/emu/snddef.h" \
+               "$QEMU_DIR/hw/audio/nuked_opn2/emu/snddef.h"
+install -Dm644 "$LICHEE_SRC/third_party/nuked_opn2/emu/cores/ym3438.c" \
+               "$QEMU_DIR/hw/audio/nuked_opn2/emu/cores/ym3438.c"
+install -Dm644 "$LICHEE_SRC/third_party/nuked_opn2/emu/cores/ym3438.h" \
+               "$QEMU_DIR/hw/audio/nuked_opn2/emu/cores/ym3438.h"
+install -Dm644 "$LICHEE_SRC/third_party/nuked_opn2/emu/cores/ym3438_int.h" \
+               "$QEMU_DIR/hw/audio/nuked_opn2/emu/cores/ym3438_int.h"
 
 echo "==> Wiring meson.build / Kconfig (idempotent)"
 
@@ -97,6 +114,21 @@ if ! grep -q "allwinner-v3s-codec" hw/audio/meson.build; then
     echo "system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: files('allwinner-v3s-codec.c'))" \
         >> hw/audio/meson.build
 fi
+
+# hw/audio/meson.build — virt-ym3438 + Nuked-OPN2.
+# Idempotent BEGIN/END marker block: we strip and re-emit so include path
+# / source list stay in sync with what the wrapper expects.
+sed -i '/# >>> licheeEmu ym3438 BEGIN/,/# <<< licheeEmu ym3438 END/d' \
+    hw/audio/meson.build
+cat >> hw/audio/meson.build <<'EOF'
+# >>> licheeEmu ym3438 BEGIN
+ym3438_inc = include_directories('nuked_opn2/emu/cores')
+system_ss.add(when: 'CONFIG_LICHEE_ZERO', if_true: [
+    files('virt-ym3438.c',
+          'nuked_opn2/emu/cores/ym3438.c'),
+    declare_dependency(include_directories: ym3438_inc)])
+# <<< licheeEmu ym3438 END
+EOF
 
 # hw/misc/meson.build — V3s Cedar VE. Wire libavcodec/libavutil if pkg-config
 # can find them; otherwise the device compiles in stub mode (decode returns
